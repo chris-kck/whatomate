@@ -87,6 +87,18 @@ func (c *Client) CreateFlow(ctx context.Context, account *Account, name string, 
 	return result.ID, nil
 }
 
+// UpdateFlowEndpoint sets the data endpoint URL of a flow (its metadata).
+// Meta sends the flow's data_exchange and INIT requests to this URL.
+func (c *Client) UpdateFlowEndpoint(ctx context.Context, account *Account, flowID, endpointURI string) error {
+	url := fmt.Sprintf("%s/%s/%s", c.getBaseURL(), account.APIVersion, flowID)
+	if _, err := c.doRequest(ctx, http.MethodPost, url, map[string]string{"endpoint_uri": endpointURI}, account.AccessToken); err != nil {
+		c.Log.Error("Failed to set flow endpoint", "error", err, "flow_id", flowID)
+		return err
+	}
+	c.Log.Info("Flow endpoint set", "flow_id", flowID)
+	return nil
+}
+
 // UpdateFlowJSON updates the flow's JSON definition
 // This uses multipart form upload as required by Meta's API
 func (c *Client) UpdateFlowJSON(ctx context.Context, account *Account, flowID string, flowJSON *FlowJSON) error {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/shridarpatil/whatomate/internal/models"
@@ -278,6 +279,20 @@ func (a *App) SaveFlowToMeta(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "WhatsApp account not found", nil, "")
 	}
 
+	// Optional body: {"endpoint_uri": "https://..."} sets the flow's data
+	// endpoint on Meta (endpoint flows).
+	var saveReq struct {
+		EndpointURI string `json:"endpoint_uri"`
+	}
+	if body := r.RequestCtx.PostBody(); len(body) > 0 {
+		if err := json.Unmarshal(body, &saveReq); err != nil {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid request body", nil, "")
+		}
+	}
+	if saveReq.EndpointURI != "" && !strings.HasPrefix(saveReq.EndpointURI, "https://") {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "endpoint_uri must start with https://", nil, "")
+	}
+
 	// Create WhatsApp API client
 	waClient := whatsapp.New(a.Log)
 	waAccount := a.toWhatsAppAccount(account)
@@ -310,8 +325,25 @@ func (a *App) SaveFlowToMeta(r *fastglue.Request) error {
 		metaFlowID = flow.MetaFlowID
 	}
 
-	// Step 2: Upload flow JSON if we have screens
-	if len(flow.Screens) > 0 {
+	// Step 2a: the data endpoint, before the JSON that needs it.
+	if saveReq.EndpointURI != "" {
+		if err := waClient.UpdateFlowEndpoint(ctx, waAccount, metaFlowID, saveReq.EndpointURI); err != nil {
+			a.DB.Model(flow).Updates(map[string]any{"meta_flow_id": metaFlowID})
+			return r.SendErrorEnvelope(fasthttp.StatusBadGateway, "Failed to set the flow endpoint: "+err.Error(), nil, "")
+		}
+	}
+
+	// Step 2b: Upload flow JSON. An endpoint flow goes as it is: rebuilding it
+	// from screens would drop data_api_version and routing_model, and the
+	// screen sanitizer would rename IDs the endpoint relies on.
+	if endpointJSON := endpointFlowJSON(flow); endpointJSON != nil {
+		if err := waClient.UpdateFlowJSON(ctx, waAccount, metaFlowID, endpointJSON); err != nil {
+			a.Log.Error("Failed to update endpoint flow JSON in Meta", "error", err, "flow_id", id, "meta_flow_id", metaFlowID)
+			a.DB.Model(flow).Updates(map[string]any{"meta_flow_id": metaFlowID})
+			// Meta's validation errors say what to fix.
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Failed to update flow JSON: "+err.Error(), nil, "")
+		}
+	} else if len(flow.Screens) > 0 {
 		// Validate flow structure before sending to Meta
 		if err := validateFlowStructure([]any(flow.Screens)); err != nil {
 			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, err.Error(), nil, "")
@@ -355,6 +387,27 @@ func (a *App) SaveFlowToMeta(r *fastglue.Request) error {
 		"flow":    flowToResponse(*flow),
 		"message": "Flow saved to Meta successfully",
 	})
+}
+
+// endpointFlowJSON returns the stored flow_json, unchanged, when it is an
+// endpoint (data exchange) flow: it has routing_model or data_api_version.
+// Otherwise nil, and the flow is built from its screens as before.
+func endpointFlowJSON(flow *models.WhatsAppFlow) *whatsapp.FlowJSON {
+	fj := map[string]any(flow.FlowJSON)
+	if fj == nil {
+		return nil
+	}
+	routing, hasRouting := fj["routing_model"].(map[string]any)
+	dataAPI, hasDataAPI := fj["data_api_version"].(string)
+	screens, hasScreens := fj["screens"].([]any)
+	if (!hasRouting && !hasDataAPI) || !hasScreens || len(screens) == 0 {
+		return nil
+	}
+	version, _ := fj["version"].(string)
+	if version == "" {
+		version = flow.JSONVersion
+	}
+	return &whatsapp.FlowJSON{Version: version, DataAPIVersion: dataAPI, RoutingModel: routing, Screens: screens}
 }
 
 // PublishFlow publishes a flow to Meta
