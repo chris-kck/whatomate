@@ -579,8 +579,11 @@ func ButtonURLParamsToComponents(buttonParams map[string]string, templateButtons
 // SendFlowMessage sends an interactive WhatsApp Flow message
 // flowID is the Meta Flow ID, headerText is optional header, bodyText is the message body,
 // ctaText is the button text, flowToken is a unique token for tracking the flow response,
-// and firstScreen is the name of the first screen to navigate to
-func (c *Client) SendFlowMessage(ctx context.Context, account *Account, rcpt Recipient, flowID, headerText, bodyText, ctaText, flowToken, firstScreen string) (string, error) {
+// and firstScreen is the name of the first screen to navigate to.
+// flowAction is "navigate" (the default) or "data_exchange". With
+// data_exchange, WhatsApp asks the flow's data endpoint for the first screen
+// and its data (action INIT), so firstScreen is not sent.
+func (c *Client) SendFlowMessage(ctx context.Context, account *Account, rcpt Recipient, flowID, headerText, bodyText, ctaText, flowToken, firstScreen, flowAction string) (string, error) {
 	if flowID == "" {
 		return "", fmt.Errorf("flow ID is required")
 	}
@@ -600,23 +603,27 @@ func (c *Client) SendFlowMessage(ctx context.Context, account *Account, rcpt Rec
 	// Truncate CTA text to 20 chars (WhatsApp limit)
 	ctaText = truncateLabel(ctaText, 20)
 
+	parameters := map[string]any{
+		"flow_message_version": "3",
+		"flow_token":           flowToken,
+		"flow_id":              flowID,
+		"flow_cta":             ctaText,
+	}
+	if flowAction == "data_exchange" {
+		parameters["flow_action"] = "data_exchange"
+	} else {
+		parameters["flow_action"] = "navigate"
+		parameters["flow_action_payload"] = map[string]any{"screen": firstScreen}
+	}
+
 	interactive := map[string]any{
 		"type": "flow",
 		"body": map[string]any{
 			"text": bodyText,
 		},
 		"action": map[string]any{
-			"name": "flow",
-			"parameters": map[string]any{
-				"flow_message_version": "3",
-				"flow_token":           flowToken,
-				"flow_id":              flowID,
-				"flow_cta":             ctaText,
-				"flow_action":          "navigate",
-				"flow_action_payload": map[string]any{
-					"screen": firstScreen,
-				},
-			},
+			"name":       "flow",
+			"parameters": parameters,
 		},
 	}
 

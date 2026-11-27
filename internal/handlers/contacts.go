@@ -562,6 +562,9 @@ type InteractiveContent struct {
 	FlowID      string `json:"flow_id,omitempty"`
 	FirstScreen string `json:"first_screen,omitempty"`
 	Header      string `json:"header,omitempty"`
+	// FlowAction is "navigate" (default) or "data_exchange": the flow's data
+	// endpoint then returns the first screen and its data.
+	FlowAction string `json:"flow_action,omitempty"`
 }
 
 // ButtonContent represents a button in interactive messages
@@ -668,6 +671,7 @@ func (a *App) SendMessage(r *fastglue.Request) error {
 			msgReq.FlowCTA = cta
 			msgReq.FlowHeader = req.Interactive.Header
 			msgReq.FlowFirstScreen = req.Interactive.FirstScreen
+			msgReq.FlowAction = req.Interactive.FlowAction
 			msgReq.BodyText = body
 			msgReq.FlowToken = fmt.Sprintf("agent_%s_%d", contact.ID, time.Now().UnixNano())
 		}
