@@ -65,6 +65,7 @@ type OutgoingMessageRequest struct {
 	HeaderMediaID       string            // WhatsApp media ID for template header (IMAGE/VIDEO/DOCUMENT)
 	HeaderMediaFilename string            // Filename — required by Meta for DOCUMENT headers
 	ButtonURLParams     map[string]string // Button index (as string) -> dynamic URL param value
+	FlowTokens          map[string]string // Button index (as string) -> flow_token for that FLOW button
 
 	// WhatsApp Flow messages
 	FlowID          string // Meta Flow ID
@@ -215,7 +216,7 @@ func (a *App) SendOutgoingMessage(ctx context.Context, req OutgoingMessageReques
 				return "", fmt.Errorf("failed to build template components: %w", err)
 			}
 			// Add auto-generated button components (Flow needs flow_token)
-			flowComponents := whatsapp.AutoButtonComponents(req.Template.Buttons)
+			flowComponents := whatsapp.AutoButtonComponents(req.Template.Buttons, req.FlowTokens)
 			components = append(components, flowComponents...)
 			// Add URL/COPY_CODE button components with dynamic params
 			buttonComponents := whatsapp.ButtonURLParamsToComponents(req.ButtonURLParams, req.Template.Buttons)
@@ -641,6 +642,12 @@ type SendTemplateMessageRequest struct {
 	ButtonParams   map[string]string `json:"button_params"`   // Button index -> dynamic URL param value
 	AccountName    string            `json:"account_name"`    // Optional: specific WhatsApp account
 
+	// FlowTokens maps a FLOW button's index to its flow_token, so the flow
+	// endpoint can tell who opened the form. "{contact_id}" in a token is
+	// replaced with the recipient's contact ID, which a caller that sends by
+	// phone number does not know. Buttons with no entry get flow_<unixNs>.
+	FlowTokens map[string]string `json:"flow_tokens"`
+
 	// Header media for templates with IMAGE/VIDEO/DOCUMENT headers.
 	// Three options (in priority order):
 	//   1. header_media_id  — pre-uploaded WhatsApp media ID (skip upload)
@@ -655,6 +662,19 @@ type SendTemplateMessageRequest struct {
 	// name (named templates) or by "1" (positional). Optional — if absent, the
 	// value is looked up in TemplateParams as a fallback.
 	HeaderParams map[string]string `json:"header_params"`
+}
+
+// resolveFlowTokens replaces "{contact_id}" in each flow token with the
+// recipient's contact ID. It returns nil when no tokens were given.
+func resolveFlowTokens(tokens map[string]string, contactID string) map[string]string {
+	if len(tokens) == 0 {
+		return nil
+	}
+	resolved := make(map[string]string, len(tokens))
+	for index, token := range tokens {
+		resolved[index] = strings.ReplaceAll(token, "{contact_id}", contactID)
+	}
+	return resolved
 }
 
 // SendTemplateMessage sends a template message to a contact or phone number.
@@ -702,6 +722,12 @@ func (a *App) SendTemplateMessage(r *fastglue.Request) error {
 		if v := form.Value["button_params"]; len(v) > 0 && v[0] != "" {
 			if err := json.Unmarshal([]byte(v[0]), &req.ButtonParams); err != nil {
 				return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid button_params JSON", nil, "")
+			}
+		}
+		// Parse flow_tokens from JSON string
+		if v := form.Value["flow_tokens"]; len(v) > 0 && v[0] != "" {
+			if err := json.Unmarshal([]byte(v[0]), &req.FlowTokens); err != nil {
+				return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "Invalid flow_tokens JSON", nil, "")
 			}
 		}
 		// Parse header_params from JSON string
@@ -969,6 +995,7 @@ func (a *App) SendTemplateMessage(r *fastglue.Request) error {
 		MediaURL:            headerLocalPath,
 		MediaMimeType:       headerMimeType,
 		ButtonURLParams:     buttonParams,
+		FlowTokens:          resolveFlowTokens(req.FlowTokens, contact.ID.String()),
 	}
 
 	opts := DefaultSendOptions()

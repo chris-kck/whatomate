@@ -295,7 +295,7 @@ func (w *Worker) sendTemplateMessage(ctx context.Context, account *models.WhatsA
 		return "", fmt.Errorf("failed to build template components: %w", err)
 	}
 	// Add auto-generated button components (Flow needs flow_token)
-	flowComponents := whatsapp.AutoButtonComponents(template.Buttons)
+	flowComponents := whatsapp.AutoButtonComponents(template.Buttons, nil)
 	components = append(components, flowComponents...)
 
 	rcpt := whatsapp.Recipient{Phone: recipient.PhoneNumber}
