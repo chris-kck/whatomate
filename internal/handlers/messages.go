@@ -75,8 +75,20 @@ type OutgoingMessageRequest struct {
 	FlowFirstScreen string // First screen name to navigate to
 	FlowAction      string // "navigate" (default) or "data_exchange"
 
+	// Location messages (type "location")
+	Location *LocationContent
+
 	// Reply context
 	ReplyToMessage *models.Message
+}
+
+// LocationContent is a location pin: the point, and the two optional lines
+// WhatsApp shows on the card.
+type LocationContent struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Name      string  `json:"name,omitempty"`
+	Address   string  `json:"address,omitempty"`
 }
 
 // MessageSendOptions configures optional behaviors for message sending
@@ -170,6 +182,12 @@ func (a *App) SendOutgoingMessage(ctx context.Context, req OutgoingMessageReques
 		switch req.Type {
 		case models.MessageTypeText:
 			return a.WhatsApp.SendTextMessage(sendCtx, waAccount, rcpt, req.Content, replyToMsgID)
+
+		case models.MessageTypeLocation:
+			if req.Location == nil {
+				return "", fmt.Errorf("location is required for location messages")
+			}
+			return a.WhatsApp.SendLocationMessage(sendCtx, waAccount, rcpt, req.Location.Latitude, req.Location.Longitude, req.Location.Name, req.Location.Address)
 
 		case models.MessageTypeImage, models.MessageTypeVideo, models.MessageTypeAudio, models.MessageTypeDocument:
 			// Upload media if MediaData is provided and MediaID is not set
@@ -293,6 +311,15 @@ func (a *App) createOutgoingMessage(req OutgoingMessageRequest, opts MessageSend
 	switch req.Type {
 	case models.MessageTypeText:
 		msg.Content = req.Content
+
+	case models.MessageTypeLocation:
+		// Stored like an incoming location: JSON in content, so the inbox
+		// shows both the same way.
+		if req.Location != nil {
+			if b, err := json.Marshal(req.Location); err == nil {
+				msg.Content = string(b)
+			}
+		}
 
 	case models.MessageTypeImage, models.MessageTypeVideo, models.MessageTypeAudio, models.MessageTypeDocument:
 		msg.Content = req.Caption
@@ -598,6 +625,11 @@ func (a *App) getMessagePreview(req OutgoingMessageRequest) string {
 	switch req.Type {
 	case models.MessageTypeText:
 		return truncateString(req.Content, 100)
+	case models.MessageTypeLocation:
+		if req.Location != nil && req.Location.Name != "" {
+			return truncateString("[Location] "+req.Location.Name, 100)
+		}
+		return "[Location]"
 	case models.MessageTypeImage:
 		if req.Caption != "" {
 			return truncateString(req.Caption, 100)

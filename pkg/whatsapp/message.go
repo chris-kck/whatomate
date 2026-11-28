@@ -60,6 +60,45 @@ func (c *Client) SendTextMessage(ctx context.Context, account *Account, rcpt Rec
 	return messageID, nil
 }
 
+// SendLocationMessage sends a location pin (Cloud API message type "location").
+// WhatsApp draws the map on the recipient's phone; name and address are the
+// two optional lines shown on the card.
+func (c *Client) SendLocationMessage(ctx context.Context, account *Account, rcpt Recipient, latitude, longitude float64, name, address string) (string, error) {
+	if latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 {
+		return "", fmt.Errorf("latitude or longitude is out of range")
+	}
+	location := map[string]any{
+		"latitude":  strconv.FormatFloat(latitude, 'f', -1, 64),
+		"longitude": strconv.FormatFloat(longitude, 'f', -1, 64),
+	}
+	if name != "" {
+		location["name"] = name
+	}
+	if address != "" {
+		location["address"] = address
+	}
+	payload := map[string]any{
+		"messaging_product": "whatsapp",
+		"recipient_type":    "individual",
+		"type":              "location",
+		"location":          location,
+	}
+	rcpt.SetOnPayload(payload)
+
+	url := c.buildMessagesURL(account)
+	respBody, err := c.doRequest(ctx, "POST", url, payload, account.AccessToken)
+	if err != nil {
+		c.Log.Error("Failed to send location message", "error", err, "phone", rcpt.Phone)
+		return "", fmt.Errorf("failed to send location message: %w", err)
+	}
+	messageID, err := parseMessageID(respBody)
+	if err != nil {
+		return "", err
+	}
+	c.Log.Info("Location message sent", "message_id", messageID, "phone", rcpt.Phone)
+	return messageID, nil
+}
+
 // SendInteractiveButtons sends an interactive message with buttons or list
 // If buttons <= 3, sends as buttons; if 4-10, sends as list
 func (c *Client) SendInteractiveButtons(ctx context.Context, account *Account, rcpt Recipient, bodyText string, buttons []Button) (string, error) {

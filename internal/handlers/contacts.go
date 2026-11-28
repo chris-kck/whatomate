@@ -551,6 +551,9 @@ type SendMessageRequest struct {
 
 	// Interactive message fields (for type="interactive")
 	Interactive *InteractiveContent `json:"interactive,omitempty"`
+
+	// Location pin (for type="location")
+	Location *LocationContent `json:"location,omitempty"`
 }
 
 // InteractiveContent holds interactive message data
@@ -637,6 +640,16 @@ func (a *App) SendMessage(r *fastglue.Request) error {
 		Type:           req.Type,
 		Content:        req.Content.Body,
 		ReplyToMessage: replyToMessage,
+	}
+
+	// Location pin
+	if req.Type == models.MessageTypeLocation {
+		if req.Location == nil || req.Location.Latitude < -90 || req.Location.Latitude > 90 ||
+			req.Location.Longitude < -180 || req.Location.Longitude > 180 ||
+			(req.Location.Latitude == 0 && req.Location.Longitude == 0) {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "A location message needs a valid latitude and longitude", nil, "")
+		}
+		msgReq.Location = req.Location
 	}
 
 	// Handle interactive messages
