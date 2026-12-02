@@ -183,10 +183,15 @@ func (m *Manager) negotiateWebRTC(session *CallSession, account *models.WhatsApp
 		return
 	}
 
-	// Start IVR flow if configured
+	// Start IVR flow if configured. Without one, ring the agents straight
+	// away: an answered call with no IVR would otherwise sit in silence
+	// until the caller or Meta hangs up.
 	if session.IVRFlow != nil {
 		go m.runIVRFlow(session, waAccount)
+		return
 	}
+	m.log.Info("No IVR flow, ringing agents", "call_id", session.ID)
+	go m.initiateTransfer(session, session.AccountName, "", nil)
 }
 
 // peerGone reports whether a peer connection state means the far end is no
