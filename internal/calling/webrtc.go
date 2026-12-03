@@ -3,6 +3,7 @@ package calling
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -204,15 +205,50 @@ func peerGone(state webrtc.PeerConnectionState) bool {
 		state == webrtc.PeerConnectionStateClosed
 }
 
+// iceGatherGrace is how long to keep waiting for more candidates once a
+// relay candidate exists. A slow TURN allocation (for example a second
+// address of the TURN host that never answers) otherwise holds the call for
+// up to the full timeout, and WhatsApp drops the media session.
+const iceGatherGrace = 750 * time.Millisecond
+
 // waitForICEGathering waits for ICE gathering to complete on a PeerConnection
-// and returns the local description, or an error on timeout.
+// and returns the local description, or an error on timeout. It returns early
+// once a relay candidate has been gathered and iceGatherGrace has passed.
 func waitForICEGathering(pc *webrtc.PeerConnection, timeout time.Duration) (*webrtc.SessionDescription, error) {
 	gatherComplete := webrtc.GatheringCompletePromise(pc)
-	select {
-	case <-gatherComplete:
-	case <-time.After(timeout):
-		return nil, fmt.Errorf("ICE gathering timed out")
+	deadline := time.After(timeout)
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	var relaySince time.Time
+	for {
+		select {
+		case <-gatherComplete:
+			return currentLocalDescription(pc)
+		case <-deadline:
+			if hasRelayCandidate(pc) {
+				return currentLocalDescription(pc)
+			}
+			return nil, fmt.Errorf("ICE gathering timed out")
+		case <-tick.C:
+			if relaySince.IsZero() {
+				if hasRelayCandidate(pc) {
+					relaySince = time.Now()
+				}
+				continue
+			}
+			if time.Since(relaySince) >= iceGatherGrace {
+				return currentLocalDescription(pc)
+			}
+		}
 	}
+}
+
+func hasRelayCandidate(pc *webrtc.PeerConnection) bool {
+	desc := pc.LocalDescription()
+	return desc != nil && strings.Contains(desc.SDP, "typ relay")
+}
+
+func currentLocalDescription(pc *webrtc.PeerConnection) (*webrtc.SessionDescription, error) {
 	localDesc := pc.LocalDescription()
 	if localDesc == nil {
 		return nil, fmt.Errorf("no local description available")
