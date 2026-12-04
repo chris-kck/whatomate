@@ -187,6 +187,38 @@ func (c *Client) SendInteractiveButtons(ctx context.Context, account *Account, r
 	return messageID, nil
 }
 
+// SendLocationRequest sends an interactive location_request_message: a
+// "Send location" button that opens the customer's location picker. The pin
+// comes back as an ordinary location message.
+func (c *Client) SendLocationRequest(ctx context.Context, account *Account, rcpt Recipient, bodyText string) (string, error) {
+	if bodyText == "" {
+		return "", fmt.Errorf("body text is required")
+	}
+	payload := map[string]any{
+		"messaging_product": "whatsapp",
+		"recipient_type":    "individual",
+		"type":              "interactive",
+		"interactive": map[string]any{
+			"type":   "location_request_message",
+			"body":   map[string]any{"text": bodyText},
+			"action": map[string]any{"name": "send_location"},
+		},
+	}
+	rcpt.SetOnPayload(payload)
+
+	respBody, err := c.doRequest(ctx, "POST", c.buildMessagesURL(account), payload, account.AccessToken)
+	if err != nil {
+		c.Log.Error("Failed to send location request", "error", err, "phone", rcpt.Phone)
+		return "", fmt.Errorf("failed to send location request: %w", err)
+	}
+	messageID, err := parseMessageID(respBody)
+	if err != nil {
+		return "", err
+	}
+	c.Log.Info("Location request sent", "message_id", messageID, "phone", rcpt.Phone)
+	return messageID, nil
+}
+
 // SendCTAURLButton sends an interactive message with a CTA URL button
 // This opens a URL when clicked instead of sending a reply
 func (c *Client) SendCTAURLButton(ctx context.Context, account *Account, rcpt Recipient, bodyText, buttonText, url string) (string, error) {

@@ -47,7 +47,7 @@ type OutgoingMessageRequest struct {
 	Caption       string
 
 	// Interactive messages
-	InteractiveType string            // "button", "list", "cta_url", "voice_call"
+	InteractiveType string            // "button", "list", "cta_url", "voice_call", "location_request"
 	BodyText        string            // Body text for interactive messages
 	Buttons         []whatsapp.Button // For button/list messages
 	ButtonText      string            // For CTA URL button
@@ -215,6 +215,8 @@ func (a *App) SendOutgoingMessage(ctx context.Context, req OutgoingMessageReques
 			switch req.InteractiveType {
 			case "cta_url":
 				return a.WhatsApp.SendCTAURLButton(sendCtx, waAccount, rcpt, req.BodyText, req.ButtonText, req.URL)
+			case "location_request":
+				return a.WhatsApp.SendLocationRequest(sendCtx, waAccount, rcpt, req.BodyText)
 			case "voice_call":
 				return a.WhatsApp.SendVoiceCallButton(sendCtx, waAccount, rcpt, req.BodyText, req.DisplayText, req.TTLMinutes, req.VoiceCallPayload)
 			default: // "button" or "list"
@@ -430,6 +432,11 @@ func (a *App) buildInteractiveData(req OutgoingMessageRequest) models.JSONB {
 			out["ttl_minutes"] = req.TTLMinutes
 		}
 		return out
+	case "location_request":
+		return models.JSONB{
+			"type": "location_request",
+			"body": req.BodyText,
+		}
 	case "list":
 		rows := make([]any, len(req.Buttons))
 		for i, btn := range req.Buttons {

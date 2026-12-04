@@ -558,7 +558,7 @@ type SendMessageRequest struct {
 
 // InteractiveContent holds interactive message data
 type InteractiveContent struct {
-	Type       string          `json:"type"`                  // "button", "list", "cta_url", "voice_call", "flow"
+	Type       string          `json:"type"`                  // "button", "list", "cta_url", "voice_call", "flow", "location_request"
 	Body       string          `json:"body"`                  // Body text
 	Buttons    []ButtonContent `json:"buttons,omitempty"`     // For button type
 	ButtonText string          `json:"button_text,omitempty"` // CTA label for cta_url and flow
