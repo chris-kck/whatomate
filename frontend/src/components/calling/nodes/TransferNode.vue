@@ -18,7 +18,7 @@ const summary = computed(() => {
 </script>
 
 <template>
-  <BaseNode :label="data?.label || 'Transfer'" :output-handles="[{ id: 'completed', label: 'completed' }, { id: 'no_answer', label: 'no answer' }]" :has-input="!data?.isEntryNode">
+  <BaseNode :label="data?.label || 'Transfer'" :output-handles="[{ id: 'completed', label: 'completed' }, { id: 'no_answer', label: 'no answer' }, { id: 'no_agents', label: 'no agents online' }]" :has-input="!data?.isEntryNode">
     <template #icon><Users /></template>
     <small class="truncate">{{ summary }}</small>
   </BaseNode>
