@@ -193,6 +193,32 @@ func (m *Manager) initiateTransfer(session *CallSession, waAccount string, teamT
 	)
 }
 
+// hasOnlineAgent reports whether at least one agent could answer a transfer
+// now: active, set to available (not away), and with the app open (a live
+// WebSocket connection, which is where the call rings). With a team, only
+// that team's members count.
+func (m *Manager) hasOnlineAgent(orgID uuid.UUID, teamID *uuid.UUID) bool {
+	online := m.wsHub.OnlineUserIDs(orgID)
+	if len(online) == 0 {
+		return false
+	}
+	q := models.ActiveUsersInOrganization(m.db, orgID).
+		Where("users.is_available = ?", true).
+		Where("users.id IN ?", online)
+	if teamID != nil {
+		members := m.db.Model(&models.TeamMember{}).Select("user_id").Where("team_id = ?", *teamID)
+		q = q.Where("users.id IN (?)", members)
+	}
+	var count int64
+	if err := q.Count(&count).Error; err != nil {
+		// Fail open: ringing with nobody there costs a timeout, while a
+		// wrong "nobody is here" turns away a caller an agent could take.
+		m.log.Error("Failed to count online agents", "error", err, "org_id", orgID)
+		return true
+	}
+	return count > 0
+}
+
 // firstRingWindow is how long the first agent we ring has to pick up.
 //
 // A click-to-call call gets its own, longer window: nobody else will be offered

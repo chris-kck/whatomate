@@ -437,8 +437,9 @@ func (m *Manager) executeHTTPCallback(session *CallSession, node *IVRNode, ctx *
 // executeTransfer routes the call to an agent team. If the transfer node has
 // outgoing edges in the graph it blocks until the transfer completes and
 // returns the outcome ("completed", "no_answer", "abandoned") so the IVR loop
-// can continue. When there are no outgoing edges it behaves as before (terminal,
-// returns "").
+// can continue. When no agent is online it returns "no_agents" at once,
+// without ringing anyone. When there are no outgoing edges it behaves as
+// before (terminal, returns "").
 func (m *Manager) executeTransfer(session *CallSession, node *IVRNode, ctx *IVRContext, graph *IVRFlowGraph) string {
 	teamID, _ := node.Config["team_id"].(string)
 	m.saveIVRPath(session, ctx.Path)
@@ -453,6 +454,18 @@ func (m *Manager) executeTransfer(session *CallSession, node *IVRNode, ctx *IVRC
 	if len(edges) == 0 {
 		m.initiateTransfer(session, session.AccountName, teamID, ctx.Path)
 		return "" // terminal
+	}
+
+	// Nobody can answer: skip the hold music and let the flow tell the
+	// caller. Only for non-terminal nodes, so flows without a "no_agents"
+	// path keep their old behaviour.
+	var team *uuid.UUID
+	if parsed, err := uuid.Parse(teamID); err == nil {
+		team = &parsed
+	}
+	if !m.hasOnlineAgent(session.OrganizationID, team) {
+		m.log.Info("No agent online, skipping transfer", "call_id", session.ID, "team_id", teamID)
+		return "no_agents"
 	}
 
 	// Non-terminal: create TransferDone channel so EndTransfer/timeout/hangup
