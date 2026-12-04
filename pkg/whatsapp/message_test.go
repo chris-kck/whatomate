@@ -978,3 +978,34 @@ func TestBuildTemplateComponents_TextHeaderTooManyVariables(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "at most one variable")
 }
+
+func TestClient_SendLocationRequest(t *testing.T) {
+	t.Parallel()
+
+	var capturedBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&capturedBody)
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"messages": []map[string]string{{"id": "wamid.loc"}},
+		})
+	}))
+	defer server.Close()
+
+	client := whatsapp.NewWithTimeout(testutil.NopLogger(), 5*time.Second)
+	client.HTTPClient = &http.Client{Transport: &testServerTransport{serverURL: server.URL}}
+	account := &whatsapp.Account{PhoneID: "123456789", BusinessID: "987654321", APIVersion: "v21.0", AccessToken: "test-token"}
+
+	id, err := client.SendLocationRequest(testutil.TestContext(t), account, whatsapp.Recipient{Phone: "1234567890"}, "Send the pickup place")
+	require.NoError(t, err)
+	assert.Equal(t, "wamid.loc", id)
+
+	assert.Equal(t, "interactive", capturedBody["type"])
+	interactive := capturedBody["interactive"].(map[string]any)
+	assert.Equal(t, "location_request_message", interactive["type"])
+	assert.Equal(t, "Send the pickup place", interactive["body"].(map[string]any)["text"])
+	assert.Equal(t, "send_location", interactive["action"].(map[string]any)["name"])
+
+	_, err = client.SendLocationRequest(testutil.TestContext(t), account, whatsapp.Recipient{Phone: "1234567890"}, "")
+	assert.Error(t, err)
+}
